@@ -1,0 +1,10 @@
+/build*/
+/out/
+/draft/
+*.tmp
+*.noref
+*.wav
+*.aypreset
+*.mp4
+*.blend
+__pycache__/
