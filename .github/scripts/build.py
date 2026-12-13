@@ -52,7 +52,9 @@ def main():
             '-DAyaoriSDK_DIR='+str(install/'lib/cmake/AyaoriSDK'),
             '-DNOREF_EDITOR='+('OFF' if windows else 'ON'),'-DCMAKE_PREFIX_PATH='+str(qt))
     run('cmake','--build',build,'--config','Release','--parallel','3')
-    package=build/(NAME+'.ayplug') if LEGACY else build/'plugin'/(NAME+'.ayplug')
+    package_root=build if LEGACY else build/'plugin'
+    if windows and not LEGACY: package_root=package_root/'Release'
+    package=package_root/(NAME+'.ayplug')
     descriptor=package/'manifest.json'
     manifest=json.loads(descriptor.read_text())
     # CMake file(WRITE) on Windows may use CRLF. ABI 1's strict loader
