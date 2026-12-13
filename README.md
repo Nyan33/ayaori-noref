@@ -30,25 +30,31 @@ not a recorded singer.*
 
 </details>
 
-## Compiled downloads
+## Downloads
 
-[Build plug-in packages](https://github.com/Nyan33/ayaori-noref/actions/workflows/build.yml) builds and tests
-**NoRef.ayplug** on Windows x86-64 and Linux x86-64 for pushes to `main`,
-`v*` tags, pull requests and manual runs. Open a successful run and download
-the artifact for your operating system under **Artifacts** (GitHub sign-in
-may be required). Unzip the artifact, then the platform ZIP inside it.
+Get **NoRef 1.0.0** from [GitHub Releases](https://github.com/Nyan33/ayaori-noref/releases).
+Choose `NoRef-1.0.0-windows-x86_64.ayplug.zip` or
+`NoRef-1.0.0-linux-x86_64.ayplug.zip`. GitHub accepts files, so the existing
+**NoRef.ayplug directory** is distributed inside a ZIP, not replaced by a
+new plug-in format. Unzip it and keep the whole directory intact.
 
-Keep the entire `NoRef.ayplug` folder together. Each ZIP includes the module,
-manifest, SHA-256 pin, `BUILD.json`, and the matching plug-in and pinned SDK
-source with licenses. This is **not VST2/VST3**. Use an ABI 2 host; the module plays an exported .nrb bank.
-Linux builds target Ubuntu 24.04 or compatible newer x86-64 systems.
-The checksum detects corruption; it is not an independent trust decision.
-Artifacts expire after 30 days; a version tag can be rebuilt with a manual
-run from that tag. The workflow never creates a GitHub Release automatically.
+Each platform ZIP contains the module, manifest, SHA-256 trust pin,
+`BUILD.json`, matching plug-in and pinned SDK source, and license notices.
+Use an ABI 2 host; the native player needs an exported .nrb bank.
+This is **not VST2/VST3**. No new double-click installer or in-app import is
+claimed. Linux builds target Ubuntu 24.04 or compatible newer x86-64 systems.
+Checksums detect corruption; they are not independent signatures.
 
-These artifacts contain the native **player**, not a prebuilt recording editor.
-The Linux job also builds and exercises the editor, including its slice and
-keyboard UI. Build the editor below to record and generate banks.
+[Build plug-in packages](https://github.com/Nyan33/ayaori-noref/actions/workflows/build.yml)
+builds/tests both platforms on main and PRs. A version-tag push publishes
+a Release only after both jobs pass: assets are validated, uploaded to a
+draft and downloaded again to verify their hashes before publication.
+Old version tags are never moved. Ordinary CI artifacts expire after 30 days;
+Release assets are the intended downloads.
+
+The download contains the native **player**, not a prebuilt recording editor.
+The Linux job also builds and exercises the editor. Build it below to record
+and generate banks.
 
 ## Make your first bank
 

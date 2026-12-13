@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(NoRef VERSION 0.1.0 LANGUAGES CXX)
+project(NoRef VERSION 1.0.0 LANGUAGES CXX)
 # One version source for the module descriptor, linked monitor and manifest.
 add_compile_definitions(NOREF_VERSION="${PROJECT_VERSION}")
 set(CMAKE_CXX_STANDARD 20)

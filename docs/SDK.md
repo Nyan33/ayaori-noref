@@ -29,9 +29,8 @@ ctest --test-dir full --output-on-failure
 ```
 
 For the instrument alone, add `-DNOREF_EDITOR=OFF` (no Qt required).
-For distribution use `-DBUILD_TESTING=OFF`. The player manifest version follows
-the CMake project version (0.1.0); an earlier hard-coded 1.0.0 string did not
-represent a stable release. The plug-in ID and ABI 2 contract are unchanged. A single-configuration build
+For distribution use `-DBUILD_TESTING=OFF`. The player manifest and exported API version both follow
+the CMake project version (1.0.0). The plug-in ID and ABI 2 contract are unchanged. A single-configuration build
 produces `full/plugin/NoRef.ayplug/` and a separate SHA-256 pin. A Visual
 Studio Release build puts both in `full/plugin/Release/` instead. Keep the
 manifest and module together. Never trust a binary just because it declares
