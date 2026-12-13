@@ -10,6 +10,46 @@ directly. The editor's optional Keys view uses the same player source,
 linked into the application rather than discovering plug-ins on your machine.
 This is not a VST.
 
+![NoRef Editor with Deck A chromatic regions and instrument keyboard](docs/images/noref-deck-a.png)
+
+*Running NoRef Editor · Linux x86-64, Qt 6.8.2 offscreen widget capture.
+Deck A shows eight generated regions with the optional ABI 2 player keyboard.
+Audio shown in these screenshots is a deterministic synthetic test fixture,
+not a recorded singer.*
+
+<details>
+<summary>Vowel tuning and Deck B screenshots</summary>
+
+![Five vowel takes and the centered Uuu preview](docs/images/noref-vowels.png)
+
+*Vowels view after Center all. Each original remains separately auditionable.*
+
+![Deck B atonal regions and the separate keyboard mapping](docs/images/noref-deck-b.png)
+
+*Deck B retains its source timing and pitch; the selected region is Krr / Falling.*
+
+</details>
+
+## Compiled downloads
+
+[Build plug-in packages](https://github.com/Nyan33/ayaori-noref/actions/workflows/build.yml) builds and tests
+**NoRef.ayplug** on Windows x86-64 and Linux x86-64 for pushes to `main`,
+`v*` tags, pull requests and manual runs. Open a successful run and download
+the artifact for your operating system under **Artifacts** (GitHub sign-in
+may be required). Unzip the artifact, then the platform ZIP inside it.
+
+Keep the entire `NoRef.ayplug` folder together. Each ZIP includes the module,
+manifest, SHA-256 pin, `BUILD.json`, and the matching plug-in and pinned SDK
+source with licenses. This is **not VST2/VST3**. Use an ABI 2 host; the module plays an exported .nrb bank.
+Linux builds target Ubuntu 24.04 or compatible newer x86-64 systems.
+The checksum detects corruption; it is not an independent trust decision.
+Artifacts expire after 30 days; a version tag can be rebuilt with a manual
+run from that tag. The workflow never creates a GitHub Release automatically.
+
+These artifacts contain the native **player**, not a prebuilt recording editor.
+The Linux job also builds and exercises the editor, including its slice and
+keyboard UI. Build the editor below to record and generate banks.
+
 ## Make your first bank
 
 1. Choose **Create new** at the top. On **Vowels**, record **Ahh, Ooo, Uuu,

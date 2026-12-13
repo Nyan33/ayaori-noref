@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-ayaori_add_plugin(NoRef ID org.ayaori.noref VENDOR Ayaori VERSION 1.0.0 ROLE instrument MIDI
+ayaori_add_plugin(NoRef ID org.ayaori.noref VENDOR Ayaori VERSION ${PROJECT_VERSION} ROLE instrument MIDI
     SOURCES player.cpp)
 if(BUILD_TESTING)
     add_executable(test_player ../tests/player.cpp player.cpp)

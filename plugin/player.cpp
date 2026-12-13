@@ -205,7 +205,7 @@ int32_t process(void* p,const AyBlockV2* block)noexcept{
 extern "C" AY_V2_EXPORT const AyPluginV2* ayaori_plugin_v2(uint32_t abi) {
     static constexpr AyPluginV2 api{
         AY_ABI_V2,sizeof(AyPluginV2),AY_INSTRUMENT_V2,AY_MIDI_V2|AY_MEDIA_V2,0,2,nParams,0,
-        "org.ayaori.noref","NoRef","Ayaori","1.0.0",params,
+        "org.ayaori.noref","NoRef","Ayaori",NOREF_VERSION,params,
         create,destroy,reset,process,get,set,save,load,bindMedia
     };
     return abi==AY_ABI_V2?&api:nullptr;

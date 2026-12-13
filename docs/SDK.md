@@ -4,16 +4,23 @@ NoRef is a standalone creator plus a native instrument. The verified host
 is the **reference SDK host**, not the Studio mixer or a VST bridge.
 The editor and player can be built from this repository. The command-line
 host and Trim are examples from the separate
-[Ayaori SDK revision](https://github.com/Nyan33/ayaori/tree/1728e80a157984c5d9645f9ab9895ece0aaeb5c8/native/sdk).
+[Ayaori SDK 2.0.0](https://github.com/Nyan33/ayaori-plugin-sdk/tree/de7101030157652eaa97f754b31d0857cce4505e).
 
 ## Build NoRef
 
-From the NoRef source root, set SDK to the absolute path of an installed
-Ayaori SDK 2 prefix. The distribution kit includes a relocatable prefix in
-**../sdk** with headers and CMake rules, sufficient for this step.
+From the NoRef source root, first build and install the pinned standalone
+SDK into a local prefix. Git, CMake 3.20+ and a C++20 compiler are required.
+The downloaded plug-in ZIP contains the exact SDK source in `Source/`.
+You can use that source instead of cloning:
 
 ```sh
-SDK="$(cd ../sdk && pwd)"
+git clone https://github.com/Nyan33/ayaori-plugin-sdk.git ../ayaori-plugin-sdk
+git -C ../ayaori-plugin-sdk checkout de7101030157652eaa97f754b31d0857cce4505e
+SDK="$PWD/sdk-prefix"
+cmake -S ../ayaori-plugin-sdk -B sdk-build -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$SDK" -DBUILD_TESTING=OFF -DAY_BUILD_EXAMPLES=OFF
+cmake --build sdk-build --config Release --parallel 3
+cmake --install sdk-build --config Release
 cmake -S . -B full -DCMAKE_BUILD_TYPE=Release -DNOREF_PLUGIN=ON \
   -DAyaoriSDK_DIR="$SDK/lib/cmake/AyaoriSDK" -DBUILD_TESTING=ON
 cmake --build full --parallel 3
@@ -22,7 +29,9 @@ ctest --test-dir full --output-on-failure
 ```
 
 For the instrument alone, add `-DNOREF_EDITOR=OFF` (no Qt required).
-For distribution use `-DBUILD_TESTING=OFF`. A single-configuration build
+For distribution use `-DBUILD_TESTING=OFF`. The player manifest version follows
+the CMake project version (0.1.0); an earlier hard-coded 1.0.0 string did not
+represent a stable release. The plug-in ID and ABI 2 contract are unchanged. A single-configuration build
 produces `full/plugin/NoRef.ayplug/` and a separate SHA-256 pin. Keep the
 manifest and module together. Never trust a binary just because it declares
 its own hash; use a known build or a pin from a separately trusted channel.
@@ -39,10 +48,10 @@ a single-configuration generator. It builds the host and Trim, then runs the
 NoRef build above. Run the commands in the same shell from this source root.
 
 ```sh
-# AY must point to the Ayaori checkout root, not its native/sdk subfolder.
+# AY must point to the standalone ayaori-plugin-sdk checkout root.
 : "${AY:?Set AY to your local Ayaori source checkout}"
 HOST="$PWD/host-build"
-cmake -S "$AY/native/sdk" -B "$HOST" -DCMAKE_BUILD_TYPE=Release \
+cmake -S "$AY" -B "$HOST" -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_TESTING=OFF -DAY_BUILD_EXAMPLES=ON
 cmake --build "$HOST" --parallel 3
 HOSTCLI="$HOST/ayplug"

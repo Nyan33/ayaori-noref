@@ -8,3 +8,7 @@
 *.mp4
 *.blend
 __pycache__/
+
+# CI dependency checkouts and distribution output
+/.dependencies/
+/dist/
