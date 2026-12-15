@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-import hashlib, importlib.util, json, stat, struct, tempfile, unittest, zipfile
+import hashlib, importlib.util, json, os, stat, struct, subprocess, sys, tempfile, unittest, zipfile
 from pathlib import Path
 from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('release',Path(__file__).with_name('release.py'))
@@ -55,6 +55,68 @@ class Distribution(unittest.TestCase):
         for name in ['Nessie','Ginny','NoRef']:
             for target in r.TARGETS:
                 p,_=self.package(name,target);self.assertEqual(self.check(p,name,target)['target'],target)
+    def companion(self,target):
+        p=self.root/f'NoRef-1.1.0-{target}.ayplug.zip'
+        data=fixture(p,'NoRef',target)
+        package='NoRef.ayplug/';source='Source/ayaori-noref/'
+        metadata=json.loads(data['BUILD.json'])
+        manifest=json.loads(data[package+'manifest.json'])
+        manifest['version']=metadata['plugin_version']='1.1.0'
+        leaf=manifest['module'].replace('NoRef','NoRefWindow')
+        image=data[package+manifest['module']]+b'window fixture'
+        editor={'format':'ayeditor','abi':1,'backend':'qt6-widgets','id':manifest['id'],
+                'module':leaf,'processorSha256':manifest['sha256'],'sha256':r.sha(image)}
+        data[package+leaf]=image
+        metadata['editor_sha256']=r.sha(image)
+        data['BUILD.json']=json.dumps(metadata).encode()
+        data[package+'manifest.json']=json.dumps(manifest).encode()
+        data[package+'editor.json']=json.dumps(editor).encode()
+        data[source+'CMakeLists.txt']=data[source+'CMakeLists.txt'].replace(b'1.0.0',b'1.1.0')
+        data[source+'plugin/editor.cpp']=b'fixture'
+        for f in ('ay_editor_bank_v1.h','aycheck_editor_bank_v1.h','aypreset.hpp','ay_editor_export.h'):
+            data['Source/ayaori-plugin-sdk/include/ayaori/'+f]=b'fixture'
+        write(p,data);return p,data,editor
+    def test_complete_editor_package(self):
+        for target in r.TARGETS:
+            p,_,_=self.companion(target)
+            self.assertEqual(r.validate_zip(p,'ayaori-noref',COMMIT,'v1.1.0',target)['target'],target)
+    def test_missing_extra_or_corrupt_companion(self):
+        for target in r.TARGETS:
+            p,original,editor=self.companion(target)
+            for change in ('missing','extra','bad_hash','wrong_processor','unauthorized_key',
+                           'wrong_arch','extra.nrb','take.noref','voice.WAV','private.aypreset'):
+                with self.subTest(target=target,change=change):
+                    d=original.copy();e=editor.copy()
+                    member='NoRef.ayplug/'+e['module']
+                    if change=='missing':del d[member]
+                    elif change=='extra':d[member+'.old']=b'unexpected'
+                    elif change=='bad_hash':d[member]+=b'changed'
+                    elif change=='wrong_processor':e['processorSha256']='a'*64
+                    elif change=='unauthorized_key':e['asset']='unexpected.glb'
+                    elif change=='wrong_arch':
+                        d[member]=b'not native'
+                        meta=json.loads(d['BUILD.json'])
+                        meta['editor_sha256']=e['sha256']=r.sha(d[member])
+                        d['BUILD.json']=json.dumps(meta).encode()
+                    else:d['Source/'+change]=b'must stay private'
+                    d['NoRef.ayplug/editor.json']=json.dumps(e).encode()
+                    write(p,d)
+                    with self.assertRaises(ValueError):r.validate_zip(p,'ayaori-noref',COMMIT,'v1.1.0',target)
+    def test_historical_notes(self):
+        repo='Nyan33/ayaori-noref'
+        self.assertIn('not a prebuilt recording editor',r.release_notes(repo,r.RECOVERY[repo][0]))
+        self.assertIn('in-process Qt editor',r.release_notes(repo,COMMIT))
+    def test_sdk_pin_and_no_ci_override(self):
+        script=Path(__file__).with_name('build.py')
+        env=dict(os.environ,CI='true')
+        cmd=[sys.executable,str(script)]
+        result=subprocess.run([*cmd,'--target','linux-x86_64','--local-sdk','a'*40],
+                              env=env,capture_output=True,text=True)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('overrides disabled',result.stderr)
+        pin=subprocess.run([*cmd,'--ci-sdk-pin'],env=env,capture_output=True,text=True)
+        if pin.returncode==0:self.assertRegex(pin.stdout.strip(),r'^revision=[0-9a-f]{40}$')
+        else:self.assertIn('release locked',pin.stderr)
     def test_outer_digest(self):
         p,_=self.package();p.write_bytes(p.read_bytes()+b'x')
         with self.assertRaises(ValueError):self.check(p)

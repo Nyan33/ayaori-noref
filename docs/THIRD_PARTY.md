@@ -14,9 +14,10 @@ synthesized oscillators and noise; no voice recordings are distributed.
   See [Qt licensing](https://doc.qt.io/qt-6/licensing.html).
   Distributors must follow the terms of their Qt build and audio backend.
 
-* [Ayaori SDK 2](https://github.com/Nyan33/ayaori-plugin-sdk/tree/de7101030157652eaa97f754b31d0857cce4505e)
+* [Ayaori SDK 2](https://github.com/Nyan33/ayaori-plugin-sdk)
   provides the C ABI, validation helpers and CMake bundle rules. The
-  optional keyboard and plug-in use these headers. They remain GPL-3.0-only
+  optional keyboard and plug-in use these headers. Studio integration
+  requires SDK 2.2. The SDK headers remain GPL-3.0-only
   with their original notices; see the SDK's LICENSE. In CI artifacts, `Source/ayaori-plugin-sdk/` contains the exact
   corresponding SDK source, build rules and that license. The combination
   uses the permission in section 13 of GPLv3/AGPLv3; NoRef code remains

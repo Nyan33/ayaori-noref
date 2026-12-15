@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "studio.hpp"
+#include <algorithm>
 #include "scale.hpp"
 #include "slices.hpp"
 #ifdef NOREF_PLAYER
@@ -102,6 +103,7 @@ QVBoxLayout* Studio::console(Mode current){
     updateTabs();return layout;
 }
 void Studio::updateTabs(){
+    if(syncPanel)syncPanel();
     for(int i=0;i<4;i++)if(auto w=tabs[i]){
         w->setChecked(i==int(mode));
         w->setEnabled(!sound.capture.active()&&(i==1?song.ready():i==2?!!song.a.audio:true));
@@ -110,7 +112,7 @@ void Studio::updateTabs(){
 bool Studio::confirmRebuild(){
     if(!song.a.audio)return true;
     return QMessageBox::question(this,"Replace Deck A?",
-        "This will replace Deck A and its cue edits. Your original recordings stay in the project.",
+        "This replaces Deck A and its cue edits. Save a separate .noref first to keep the current version.",
         QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes;
 }
 void Studio::scale(){
@@ -132,7 +134,7 @@ void Studio::scale(){
         if(mode)col->addWidget(mode,0,Qt::AlignHCenter);else col->addSpacing(42);
         return dial;
     };
-    auto first=new QComboBox;first->setObjectName("first");first->setAccessibleName("First note");
+    auto first=new Selector;first->setObjectName("first");first->setAccessibleName("First note");
     first->setFixedWidth(110);for(int i=LowKey;i<=HighKey;++i)first->addItem(pitchName(i),i);
     first->setCurrentIndex(cfg.first-LowKey);
     auto start=strip("startDial","FIRST NOTE",LowKey,HighKey,cfg.first,48,first);
@@ -220,7 +222,7 @@ void Studio::deck(bool natural,int selectedRegion){
     auto minus=button("zoomOut","−","Zoom out");minus->setFixedWidth(44);head->addWidget(minus);
     auto share=button("export","Export","WAV, region map or Ayaori voice bank","primary");head->addWidget(share);
     connect(share,&QPushButton::clicked,this,[this,natural]{exportDialog(natural);});
-    auto track=new QScrollBar(Qt::Horizontal);
+    auto track=new QScrollBar(Qt::Horizontal);track->setObjectName("regions");
     auto view=new Slices(d,natural,track);layout->addWidget(view,1);
     layout->addWidget(track);
 #ifdef NOREF_PLAYER
@@ -254,10 +256,10 @@ void Studio::deck(bool natural,int selectedRegion){
     bar->addSpacing(5);
     auto frame=number("frame","Cue frame",0,length(d.audio)-1,0);frame->setFixedWidth(102);
     bar->addWidget(label("Frame",12));bar->addWidget(frame);
-    QSpinBox* offset=nullptr;
+    QSpinBox* offset=nullptr;QLabel* nudge=nullptr;
     if(!natural){
         offset=number("offset","Generated cue offset in sample frames",-144,144,song.settings.offset);
-        bar->addWidget(label("Nudge",12));bar->addWidget(offset);
+        nudge=label("Nudge",12);bar->addWidget(nudge);bar->addWidget(offset);
         offset->setFixedWidth(68);offset->setToolTip("±144 samples at 48 kHz is ±3 ms. Manual flags stay put.");
     }
     view->changed=[=,&d,&history,this]{
@@ -270,7 +272,11 @@ void Studio::deck(bool natural,int selectedRegion){
         name->setText(name->fontMetrics().elidedText(m.name,Qt::ElideRight,130));
         name->setToolTip("Rename: "+m.name);
         name->setAccessibleName("Rename "+m.name);
-        if(offset){QSignalBlocker guard(offset);offset->setValue(song.settings.offset);}
+        if(offset){
+            const auto generated=std::any_of(d.markers.begin(),d.markers.end(),[](auto& mark){return !mark.manual;});
+            nudge->setVisible(generated);offset->setVisible(generated);
+            QSignalBlocker guard(offset);offset->setValue(song.settings.offset);
+        }
         duration->setText(QString("%1 / %2     %3 s").arg(view->selected+1).arg(d.markers.size())
             .arg((d.end(view->selected)-m.start)/double(Rate),0,'f',3));
         remove->setEnabled(d.markers.size()>1);previous->setEnabled(view->selected>0);
@@ -333,7 +339,7 @@ void Studio::recordB(){
     top->addWidget(back);
     auto prompts=new QHBoxLayout;layout->addLayout(prompts);
     auto menu=[&](QString id,QString prompt,QStringList options){
-        auto field=new QComboBox;field->setEditable(true);field->setInsertPolicy(QComboBox::NoInsert);
+        auto field=new Selector;field->setEditable(true);field->setInsertPolicy(QComboBox::NoInsert);
         field->setObjectName(id);field->setAccessibleName(prompt);
         field->lineEdit()->setMaxLength(32);field->addItems(options);field->setMinimumWidth(140);
         prompts->addWidget(label(prompt,14,dim));prompts->addWidget(field,1);return field;
@@ -394,14 +400,14 @@ void Studio::keepB(Wave take){
 void Studio::exportDialog(bool natural){
     if(rendering||sound.capture.active())return;
     halt();
-    QFileDialog dialog(this,"Export "+QString(natural?"Deck B":"Deck A"),QFileInfo(path).absolutePath());
+    QFileDialog dialog(this,"Export "+QString(natural?"Deck B":"Deck A"),path.isEmpty()?QString():QFileInfo(path).absolutePath());
     dialog.setOption(QFileDialog::DontUseNativeDialog,true);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     const QStringList formats={"WAV 24-bit PCM with cues (*.wav)","WAV 32-bit float with cues (*.wav)","Region map (*.json)","Ayaori voice bank (*.nrb)"};
     auto suffix=[](int index){return index==3?"nrb":index==2?"json":"wav";};
     dialog.setNameFilters(formats);
     dialog.setDefaultSuffix("wav");
-    dialog.selectFile(QFileInfo(path).completeBaseName()+(natural?"-B":"-A"));
+    dialog.selectFile((path.isEmpty()?song.name:QFileInfo(path).completeBaseName())+(natural?"-B":"-A"));
     connect(&dialog,&QFileDialog::filterSelected,&dialog,[&](const QString& name){
         dialog.setDefaultSuffix(suffix(formats.indexOf(name)));
     });

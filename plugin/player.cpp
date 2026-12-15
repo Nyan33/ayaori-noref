@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "aystate_v2.h"
-#include "digest.hpp"
+#include "bank.hpp"
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -10,8 +10,7 @@
 #include <numbers>
 
 namespace {
-constexpr unsigned nParams=4, maxCuts=8192, phases=256, taps=32;
-constexpr uint32_t projectRate=48000;
+constexpr unsigned nParams=4, phases=256, taps=32;
 constexpr uint32_t stateVersion=1,stateSize=8+32+12+8*nParams;
 constexpr uint32_t stateTag=0x3153524e;
 constexpr AyParam params[nParams]{
@@ -20,44 +19,9 @@ constexpr AyParam params[nParams]{
     {7103,0,AY_AUTOMATE,.5f,150,8,"Release (ms)","NoRef",nullptr},
     {7104,0,AY_AUTOMATE|AY_DISCRETE,1,128,1,"Deck B page","NoRef",nullptr}
 };
-float decode(const uint8_t* p)noexcept{return std::bit_cast<float>(ay_get32_v2(p));}
-
-struct Bank {
-    nrb::Digest key{};
-    const uint8_t *table=nullptr,*pcm=nullptr;
-    unsigned count=0;
-    bool natural=false;
-    std::array<short,128> head{};
-    std::array<short,maxCuts> next{};
-    bool open(const AyMediaV2* media)noexcept{
-        if(media->size!=sizeof(AyMediaV2)||media->reserved||!media->data||
-           media->bytes<24||media->bytes>AY_MAX_MEDIA_V2)return false;
-        auto p=media->data;
-        if(std::memcmp(p,"NRB1",4)||ay_get32_v2(p+4)!=1||ay_get32_v2(p+8)!=projectRate)return false;
-        unsigned which=ay_get32_v2(p+12),rows=ay_get32_v2(p+16),frames=ay_get32_v2(p+20);
-        if(which>1||!rows||rows>maxCuts||!frames||frames>uint32_t(1800*projectRate)||
-           media->bytes!=24ull+12ull*rows+4ull*frames)return false;
-        key=nrb::digest(p,media->bytes);
-        if(!std::equal(key.begin(),key.end(),media->sha256))return false;
-        count=rows;natural=which==1;table=p+24;pcm=table+rows*12;
-        head.fill(-1);next.fill(-1);
-        uint32_t end=frames;
-        for(int i=int(rows)-1;i>=0;--i){
-            auto row=table+12*i;
-            uint32_t start=ay_get32_v2(row),stop=ay_get32_v2(row+4),key=ay_get32_v2(row+8);
-            if(stop!=end||start>=stop||(natural?key!=255:key>=128))return false;
-            end=start;
-            if(!natural){
-                next[i]=head[key];head[key]=short(i);
-            }
-        }
-        for(unsigned i=0;i<frames;i++){
-            float s=decode(pcm+4*i);
-            if(!std::isfinite(s)||std::abs(s)>8)return false;
-        }
-        return true;
-    }
-};
+using nrb::Bank;
+using nrb::decode;
+using nrb::projectRate;
 struct Active {
     uint32_t id=0,lane=0,begin=0,end=0,release=0;
     uint64_t position=0,order=0;

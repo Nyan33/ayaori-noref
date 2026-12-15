@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "aystate_v2.h"
+#ifdef NOREF_TEST_AYPRESET
+#include "aypreset.hpp"
+#endif
 #include "../plugin/digest.hpp"
 #include <algorithm>
 #include <array>
@@ -93,6 +96,29 @@ int main()try{
     require(api->bind(s.p,&a.desc)==AY_OK,"Bind A");
     require(api->set(s.p,7101,1)==AY_OK&&api->set(s.p,7103,.5f)==AY_OK,"Gain");
     auto ok=s.save();auto broken=ok;broken[9]^=1;
+#ifdef NOREF_TEST_AYPRESET
+    // SDK envelopes carry a digest, not a path, audio, or editable takes.
+    namespace preset=ayaori::preset;
+    const preset::Media media{"nrb",ay::digest(a.bytes)};
+    const auto file=preset::encode(api->id,ok,media);
+    require(file.size()<a.bytes.size()&&preset::required_media(file,api->id)==media,"Bank pin");
+    auto patch=preset::decode(file,api->id,media);
+    Instance reopened(48000);
+    require(api->load(reopened.p,patch.state.data(),patch.state.size())==AY_INVALID,"Unbound recall");
+    require(api->bind(reopened.p,&a.desc)==AY_OK&&
+            api->load(reopened.p,patch.state.data(),patch.state.size())==AY_OK&&
+            reopened.save()==ok&&render(reopened,8,{on()})[0]==.25f,"Preset round-trip");
+    auto rejected=[](const auto& data,const char* id,const preset::Media& bound) {
+        try{preset::decode(data,id,bound);}
+        catch(const std::invalid_argument&){return true;}
+        return false;
+    };
+    auto damaged=file;damaged.back()^=1;
+    require(rejected(file,api->id,{})&&rejected(file,api->id,{"nrb",ay::digest(b.bytes)})&&
+            rejected(file,"org.ayaori.kinu",media)&&rejected(damaged,api->id,media)&&
+            s.save()==ok,"Wrong preset must not be staged or committed");
+    std::cout<<"SDK .aypreset: matched NRB recall, missing/wrong bank, ID and digest guards.\n";
+#endif
     require(api->load(s.p,broken.data(),broken.size())==AY_INVALID&&s.save()==ok,"Bank mismatch");
     broken=ok;ay_put32_v2(broken.data()+56,0x7fc00000);
     require(api->load(s.p,broken.data(),broken.size())==AY_INVALID&&s.save()==ok,"Nonfinite level");

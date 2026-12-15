@@ -11,8 +11,7 @@ QFont font(int size,int weight,bool italic){
     QFont f;f.setFamilies({"DejaVu Sans","Segoe UI","Noto Sans"});
     f.setPixelSize(size);f.setWeight(QFont::Weight(weight));f.setItalic(italic);return f;
 }
-void style(QApplication& app){
-    app.setStyle(QStyleFactory::create("Fusion"));
+template<class Target> static void finishStyle(Target& app){
     app.setFont(font(14,500));
     QPalette pal;
     pal.setColor(QPalette::Window,plum);pal.setColor(QPalette::WindowText,white);
@@ -29,6 +28,12 @@ void style(QApplication& app){
           padding:6px; border-radius:5px;min-height:20px;selection-background-color:#83c1be;selection-color:#101415;
         }
         QComboBox::drop-down {width:23px;border:0;border-left:1px solid #293033;}
+        QComboBox::down-arrow { image:none; }
+        QScrollBar#regions:horizontal { background:#151b1c; border-radius:5px; height:12px; }
+        QScrollBar#regions::handle:horizontal { background:#53666a; min-width:28px; border:1px solid #293638; border-radius:5px; }
+        QScrollBar#regions::handle:horizontal:hover { background:#7ab9b2; }
+        QScrollBar#regions::add-line:horizontal,QScrollBar#regions::sub-line:horizontal { width:0; }
+        QScrollBar#regions::add-page:horizontal,QScrollBar#regions::sub-page:horizontal { background:transparent; }
         QComboBox#presets { font-size:15px; font-weight:600; padding-left:13px; }
         QComboBox QAbstractItemView {background:#232a2d;outline:none;
           selection-background-color:#9edfd4;selection-color:#14181a; border:2px solid #0a0c0d; padding:4px;}
@@ -37,6 +42,21 @@ void style(QApplication& app){
         QMenu::item {padding:8px 18px;} QMenu::item:selected {background:#a3eadd;color:#131619;}
         QToolTip {color:#121516;background:#e8e5de;border:1px solid #141516;padding:3px 6px;}
     )");
+}
+void style(QApplication& app){
+    app.setStyle(QStyleFactory::create("Fusion"));
+    finishStyle(app);
+}
+void style(QWidget& window){
+    // Never set the host application's style, font, palette or default locale.
+    finishStyle(window);
+}
+void Selector::paintEvent(QPaintEvent* event){
+    QComboBox::paintEvent(event);
+    QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(isEnabled()?sky:dim,1.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+    const auto center=QPointF(layoutDirection()==Qt::RightToLeft?13:width()-13,height()/2.);
+    p.drawPolyline(QPolygonF{center+QPointF(-4,-2),center+QPointF(0,2),center+QPointF(4,-2)});
 }
 namespace {
 void face(QPainter& p,QRectF r,QColor hi,QColor lo,QColor outline,double radius=4){
@@ -207,7 +227,7 @@ void Plate::paintEvent(QPaintEvent*){
     QPainter p(this);p.setRenderHint(QPainter::SmoothPixmapTransform);
     panel(p,rect(),objectName()=="header");
     if(objectName()=="card"){
-        static const QPixmap bolt(":/resources/socket.png");
+        static const QPixmap bolt(":/org.ayaori.noref/resources/socket.png");
         for(int x:{4,width()-19})for(int y:{4,height()-19})p.drawPixmap(QRect(x,y,15,15),bolt);
     }
 }
@@ -252,7 +272,7 @@ void Encoder::paintEvent(QPaintEvent*){
         p.setPen(QPen(i/24.<=v&&isEnabled()?butter:QColor("#80888a"),i%6==0?2.5:1.55));
         p.drawLine(0,-53,0,i%6==0?-61:-57);p.restore();
     }
-    static const QPixmap cap(":/resources/encoder.png");
+    static const QPixmap cap(":/org.ayaori.noref/resources/encoder.png");
     p.drawPixmap(QRect(-50,-50,100,100),cap);
     p.translate(0,-1.5);p.rotate(v*270.-135);
     p.setPen(QPen(QColor("#191e20"),6));p.drawLine(0,-30,0,-13);

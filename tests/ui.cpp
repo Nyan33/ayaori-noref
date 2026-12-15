@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "studio.hpp"
 #include "fixture.hpp"
+#include "fixture_port.hpp"
 #include "slices.hpp"
 #ifdef NOREF_PLAYER
 #include "piano.hpp"
@@ -48,7 +49,7 @@ int uiTest(QString dir)try{
     };
     checkLayout("Home");snap("Welcome");
     auto dial=w.findChild<QDial*>("volume");require(dial&&dial->isVisible(),"Missing monitor volume");
-    require(!QPixmap(":/resources/encoder.png").isNull(),"Missing hardware asset");
+    require(!QPixmap(":/org.ayaori.noref/resources/encoder.png").isNull(),"Missing hardware asset");
     QTest::keyClick(dial,Qt::Key_Up);flush();require(dial->value()==66,"Monitor keyboard step");
     QTest::mouseDClick(dial,Qt::LeftButton);flush();require(dial->value()==65,"Monitor reset");
     auto* picker=w.findChild<QComboBox*>("presets");
@@ -71,7 +72,7 @@ int uiTest(QString dir)try{
     choose(picker->findData(first));
     require(w.session().name=="Gum Pop"&&w.file()==first,"switch");
     checkLayout("Vowels");snap("Studio");
-    auto& port=w.testPort();
+    FixturePort port(w);
     auto voice=[](int i){
         Audio x=testvoice::vowel(i==7?1:i,176+i*7,12.,1.62,false,false);
         x.resize(Length+731);

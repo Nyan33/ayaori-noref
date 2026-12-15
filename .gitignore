@@ -3,6 +3,7 @@
 /draft/
 *.tmp
 *.noref
+*.nrb
 *.wav
 *.aypreset
 *.mp4

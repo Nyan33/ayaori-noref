@@ -5,6 +5,7 @@
 #include "paint.hpp"
 #include "audio.hpp"
 #include <QMainWindow>
+#include <QThreadPool>
 #include <QComboBox>
 #include <QVBoxLayout>
 #include <QCloseEvent>
@@ -18,6 +19,14 @@ public:
     void paintEvent(QPaintEvent*)override;
 };
 class Studio final : public QMainWindow {
+    friend class PlaybackPanel;
+    friend struct FixturePort;
+    // Hosted drafts have no implicit directory. Keep each render pool inside
+    // the editor lifetime: a host can unload this module after destroy().
+    const bool hosted;
+    uint64_t windowEpoch=0;
+    QThreadPool jobs;
+    std::function<void()> syncPanel;
     QString root,path;bool dirty=false;
     Session song;
     Port sound;
@@ -67,18 +76,17 @@ class Studio final : public QMainWindow {
     void create();
     void open(QString,bool ask=true);
     bool write();
-    void saveAs();
+    bool saveAs();
     void home();
     void closer();
     void edit();
     void keyPressEvent(QKeyEvent*)override;
     void closeEvent(QCloseEvent*)override;
+    void hideEvent(QHideEvent*)override;
 public:
-    explicit Studio(QString presetDir,bool simulate=false);
+    explicit Studio(QString presetDir,bool simulate=false,bool embedded=false);
+    ~Studio() override;
     void notice(QString text,bool fail=false);
-    #ifdef NOREF_TEST
-    Port& testPort(){return sound;}
-#endif
     const Session& session()const{return song;}
     QString file()const{return path;}
 };

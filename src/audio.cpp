@@ -95,10 +95,4 @@ void Port::play(std::span<const float> mono)try{
         require(output->error()==QAudio::NoError,"Could not open the system output.");tick.start();}
     if(changed)changed();
 }catch(const std::exception& e){failed(e.what());}
-#ifdef NOREF_TEST
-void Port::feedFixture(QByteArray bytes){
-    require(simulated&&capture.active(),"Inactive fixture port");
-    QBuffer device(&bytes);require(device.open(QIODevice::ReadOnly),"fixture stream");read(device);
-}
-#endif
 }

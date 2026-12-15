@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #include "studio.hpp"
+#include <algorithm>
 #include "voice.hpp"
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
@@ -12,7 +13,14 @@
 #include <QSignalBlocker>
 
 namespace nr::ui {
-Studio::Studio(QString presetDir,bool simulate):root(std::move(presetDir)),sound(simulate) {
+Studio::Studio(QString presetDir,bool simulate,bool embedded)
+    :hosted(embedded),root(embedded?QString():std::move(presetDir)),sound(simulate) {
+    jobs.setMaxThreadCount(1);
+    if(hosted){
+        setObjectName("noRefStudio");
+        setLocale(QLocale(QLocale::English,QLocale::UnitedStates));
+        ui::style(*this);
+    }
     sound.changed=[this]{updateMic();};
     sound.error=[this](QString why){recording=-1;updateMic();notice(why,true);};
     sound.recorded=[this](Wave data){captured(std::move(data));};
@@ -22,9 +30,9 @@ Studio::Studio(QString presetDir,bool simulate):root(std::move(presetDir)),sound
     auto header=new Plate;header->setObjectName("header");main->addWidget(header);
     auto top=new QHBoxLayout(header);top->setContentsMargins(12,0,20,0);top->setSpacing(9);
     top->addWidget(new Logo);top->addSpacing(4);
-    presets=new QComboBox;presets->setObjectName("presets");
-    presets->setAccessibleName("Presets");presets->setMinimumWidth(220);
-    presets->setPlaceholderText("Select preset");top->addWidget(presets,1);
+    presets=new Selector;presets->setObjectName("presets");
+    presets->setAccessibleName(hosted?"NoRef project":"Presets");presets->setMinimumWidth(220);
+    presets->setPlaceholderText(hosted?"Open .noref project":"Select preset");top->addWidget(presets,1);
     auto add=glyph("add",Glyph::New,"Create new");top->addWidget(add);
     auto read=glyph("open",Glyph::Open,"Open .noref");top->addWidget(read);
     saveButton=glyph("save",Glyph::Save,"Save • Ctrl+S");top->addWidget(saveButton);
@@ -46,15 +54,24 @@ Studio::Studio(QString presetDir,bool simulate):root(std::move(presetDir)),sound
         if(!file.isEmpty())open(file);
     });
     connect(saveButton,&QPushButton::clicked,this,[this]{write();});
-    connect(new QShortcut(QKeySequence::Save,this),&QShortcut::activated,this,[this]{if(!path.isEmpty())write();});
+    connect(new QShortcut(QKeySequence::Save,this),&QShortcut::activated,this,[this]{if(!song.name.isEmpty())write();});
     connect(new QShortcut(QKeySequence::New,this),&QShortcut::activated,this,[this]{create();});
     connect(new QShortcut(QKeySequence::Open,this),&QShortcut::activated,read,&QPushButton::click);
     connect(presets,qOverload<int>(&QComboBox::activated),this,[this](int index){
-        if(index==0)create();else if(index>0)open(presets->itemData(index).toString());refreshList();
+        if(index==0)create();
+        else if(hosted && index==1)findChild<QPushButton*>("open")->click();
+        else if(index>0 && !presets->itemData(index).toString().isEmpty())open(presets->itemData(index).toString());
+        refreshList();
     });
     page=new QVBoxLayout;page->setContentsMargins(18,16,18,8);main->addLayout(page,1);
     status=label("48 kHz   •   mono",12,dim);status->setContentsMargins(22,4,10,9);main->addWidget(status);
+    if(hosted)status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     refreshList();home();
+}
+Studio::~Studio(){
+    syncPanel={};
+    sound.stop();
+    jobs.waitForDone();
 }
 void Studio::notice(QString text,bool fail){
     status->setText(text);status->setToolTip(text);
@@ -63,12 +80,16 @@ void Studio::notice(QString text,bool fail){
 void Studio::refreshList(){
     auto lock=QSignalBlocker(presets);
     presets->clear();presets->addItem(icon(Glyph::New,sky),"Create new");
-    for(const auto& f:QDir(root).entryInfoList({"*.noref"},QDir::Files|QDir::NoSymLinks,QDir::Time))
+    if(hosted)presets->addItem(icon(Glyph::Open,white),"Open .noref…");
+    else for(const auto& f:QDir(root).entryInfoList({"*.noref"},QDir::Files|QDir::NoSymLinks,QDir::Time))
         presets->addItem(f.completeBaseName(),f.absoluteFilePath());
     if(!path.isEmpty()&&presets->findData(path)<0)presets->addItem(song.name,path);
     if(!path.isEmpty())presets->setItemText(presets->findData(path),song.name);
-    presets->setCurrentIndex(path.isEmpty()?-1:presets->findData(path));
-    saveButton->setEnabled(!path.isEmpty());saveAsButton->setEnabled(!path.isEmpty());
+    if(path.isEmpty()&&!song.name.isEmpty()){
+        presets->addItem(song.name+"   /   draft");
+        presets->setCurrentIndex(presets->count()-1);
+    }else presets->setCurrentIndex(path.isEmpty()?-1:presets->findData(path));
+    saveButton->setEnabled(!song.name.isEmpty());saveAsButton->setEnabled(!song.name.isEmpty());
 }
 bool Studio::leave(){
     if(rendering){notice("Wait for the render to finish.");return false;}
@@ -81,10 +102,15 @@ bool Studio::leave(){
 void Studio::create(){
     if(!leave())return;
     bool ok=false;
-    auto name=QInputDialog::getText(this,"New preset","Preset name",QLineEdit::Normal,"",&ok).trimmed();
+    auto name=QInputDialog::getText(this,hosted?"New project":"New preset",hosted?"Project name":"Preset name",QLineEdit::Normal,"",&ok).trimmed();
     if(!ok)return;
     if(name.isEmpty()||name.size()>48||name.startsWith('.')||name.endsWith('.')||
-            name.contains(QRegularExpression(R"([\\/:*?"<>|])"))){notice("Choose a valid preset name without file path characters.",true);return;}
+            name.contains(QRegularExpression(R"([\\/:*?"<>|])"))){notice("Choose a valid name without file path characters.",true);return;}
+    if(hosted){
+        closer();song=Session{};song.name=name;path.clear();selected=0;resetCuts();
+        changed();refreshList();edit();notice("Draft only. Save a .noref to keep the original takes.");
+        return;
+    }
     auto file=QDir(root).absoluteFilePath(name+".noref");
     if(QFileInfo::exists(file)){notice("A preset with this name already exists.",true);return;}
     try{
@@ -96,32 +122,38 @@ void Studio::open(QString file,bool ask){
     if(file==path|| (ask&&!leave()))return;
     try{
         auto ready=load(file);closer();song=std::move(ready);path=file;dirty=false;resetCuts();selected=0;
-        setWindowTitle("NoRef   /   "+song.name);refreshList();edit();notice(song.name+"   •   48 kHz");
+        setWindowTitle("NoRef   /   "+song.name);refreshList();
+        const bool onlyBank=(song.a.audio||song.b.audio)&&
+            std::none_of(song.takes.begin(),song.takes.end(),[](auto& t){return bool(t.raw);});
+        if(onlyBank)deck(!song.a.audio);else edit();
+        notice(song.name+"   •   48 kHz");
     }catch(const std::exception& e){notice(e.what(),true);}
 }
 bool Studio::write(){
     if(rendering)return false;
     if(sound.capture.active()){notice("Finish recording before saving.",true);return false;}
+    if(path.isEmpty())return saveAs();
     try{save(song,path);dirty=false;setWindowTitle("NoRef   /   "+song.name);notice("Saved: "+QFileInfo(path).fileName());return true;}
     catch(const std::exception& e){notice(e.what(),true);return false;}
 }
-void Studio::saveAs(){
-    if(sound.capture.active()||rendering||path.isEmpty()){notice("Finish the current operation before saving.",true);return;}
-    QFileDialog dialog(this,"Save preset as",QFileInfo(path).absolutePath(),"NoRef (*.noref)");
+bool Studio::saveAs(){
+    if(sound.capture.active()||rendering||song.name.isEmpty()){notice("Finish the current operation before saving.",true);return false;}
+    QFileDialog dialog(this,hosted?"Save NoRef project as":"Save preset as",path.isEmpty()?QString():QFileInfo(path).absolutePath(),"NoRef (*.noref)");
     dialog.setOption(QFileDialog::DontUseNativeDialog,true);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setDefaultSuffix("noref");
-    dialog.selectFile(QFileInfo(path).completeBaseName()+" copy.noref");
-    if(dialog.exec()!=QDialog::Accepted)return;
+    dialog.selectFile(path.isEmpty()?song.name+".noref":QFileInfo(path).completeBaseName()+" copy.noref");
+    if(dialog.exec()!=QDialog::Accepted)return false;
     const auto dst=dialog.selectedFiles().first();
     if(QFileInfo(dst).suffix().compare("noref",Qt::CaseInsensitive)){
-        notice("Use the .noref extension for a project.",true);return;
+        notice("Use the .noref extension for a project.",true);return false;
     }
     try{
         Session pending=song;pending.name=QFileInfo(dst).completeBaseName();
         save(pending,dst);path=dst;song.name=pending.name;dirty=false;
         refreshList();setWindowTitle("NoRef   /   "+song.name);notice("Saved: "+QFileInfo(path).fileName());
-    }catch(const std::exception& e){notice(e.what(),true);}
+        return true;
+    }catch(const std::exception& e){notice(e.what(),true);return false;}
 }
 void Studio::closer(){
     halt();mic={};extra={};tabs={};
@@ -134,7 +166,14 @@ void Studio::keyPressEvent(QKeyEvent* e){
     if(e->key()==Qt::Key_Escape&&sound.busy()){halt();e->accept();return;}
     QMainWindow::keyPressEvent(e);
 }
-void Studio::closeEvent(QCloseEvent* e){if(leave())e->accept();else e->ignore();}
+void Studio::closeEvent(QCloseEvent* e){
+    // Native close in a companion hides the draft; the host owns destruction.
+    if(hosted||leave())e->accept();else e->ignore();
+}
+void Studio::hideEvent(QHideEvent* e){
+    if(hosted){++windowEpoch;halt();}
+    QMainWindow::hideEvent(e);
+}
 void Studio::home(){
     auto box=new Plate;box->setObjectName("card");page->addWidget(box);
     auto row=new QHBoxLayout(box);row->setContentsMargins(42,22,42,22);
@@ -151,7 +190,7 @@ void Studio::home(){
     // The starter panel doubles as a recent-preset selector.
     auto right=new QVBoxLayout;row->addLayout(right,11);right->setSpacing(9);
     right->addStretch();
-    auto recent=QDir(root).entryInfoList({"*.noref"},QDir::Files|QDir::NoSymLinks,QDir::Time);
+    auto recent=hosted?QFileInfoList():QDir(root).entryInfoList({"*.noref"},QDir::Files|QDir::NoSymLinks,QDir::Time);
     if(!recent.empty()){
         right->addWidget(label("RECENT PRESETS",12,butter,800));
         for(auto item:recent.mid(0,4)){
@@ -164,7 +203,7 @@ void Studio::home(){
         right->addWidget(label("A     Chromatic notes",22,white));
         right->addWidget(label("B     Atonals",22,white));
         right->addSpacing(18);
-        auto load=button("readHome","Open preset");
+        auto load=button("readHome",hosted?"Open project":"Open preset");
         load->setFixedSize(190,48);load->setIcon(icon(Glyph::Open,white));
         connect(load,&QPushButton::clicked,findChild<QPushButton*>("open"),&QPushButton::click);
         right->addWidget(load);
@@ -233,14 +272,20 @@ void Studio::transform(QString message,std::function<Session(Session)> run,std::
     if(rendering||sound.capture.active())return;
     halt();rendering=true;centralWidget()->setEnabled(false);notice(message);
     struct Result {Session song;QString error;};
+    const auto epoch=windowEpoch;
     auto watcher=new QFutureWatcher<Result>(this);
-    connect(watcher,&QFutureWatcher<Result>::finished,this,[this,watcher,complete,commit]{
+    connect(watcher,&QFutureWatcher<Result>::finished,this,[this,watcher,complete,commit,epoch]{
         auto result=watcher->result();
         watcher->deleteLater();rendering=false;centralWidget()->setEnabled(true);
+        if(syncPanel)syncPanel();
+        // Never start an audition or publish a bank after the window closed.
+        if(!commit && hosted && (epoch!=windowEpoch || !isVisible())){
+            notice("Cancelled when NoRef closed. Your draft is unchanged.");return;
+        }
         if(!result.error.isEmpty()){notice(result.error,true);return;}
         if(commit){song=std::move(result.song);changed();}complete();
     });
-    watcher->setFuture(QtConcurrent::run([run=std::move(run),source=song]() mutable ->Result{
+    watcher->setFuture(QtConcurrent::run(&jobs,[run=std::move(run),source=song]() mutable ->Result{
         try{return {run(std::move(source)),{}};}
         catch(const std::bad_alloc&){return {{},"Not enough memory. Reduce the number or length of notes."};}
         catch(const std::exception& e){return {{},QString::fromUtf8(e.what())};}

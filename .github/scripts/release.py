@@ -30,6 +30,14 @@ def safe_path(name):
         need(part not in ('','.','..') and re.fullmatch(r'[A-Za-z0-9._-]+',part),'unsafe ZIP component')
         need(not part.endswith('.') and part.split('.')[0].upper() not in RESERVED,'Windows-reserved ZIP path')
 
+def verify_module(binary,target):
+    if target.startswith('windows'):
+        need(binary[:2]==b'MZ' and len(binary)>=64,'not a PE module')
+        offset=struct.unpack_from('<I',binary,0x3c)[0]
+        need(offset+6<=len(binary) and binary[offset:offset+4]==b'PE\x00\x00' and struct.unpack_from('<H',binary,offset+4)[0]==0x8664,'not an x86-64 PE module')
+    else:
+        need(binary[:6]==b'\x7fELF\x02\x01' and len(binary)>=64 and struct.unpack_from('<H',binary,18)[0]==62,'not an x86-64 ELF module')
+
 def validate_zip(path,repo,commit,tag,target):
     need(path.is_file() and not path.is_symlink(),'regular archive required')
     need(0<path.stat().st_size<=MAX_ARCHIVE,'archive size limit')
@@ -56,6 +64,8 @@ def validate_zip(path,repo,commit,tag,target):
             need(not item.flag_bits&1 and item.compress_type in (zipfile.ZIP_STORED,zipfile.ZIP_DEFLATED),'unsupported ZIP encoding')
             need(0<=item.file_size<=MAX_FILE,'entry size limit');total+=item.file_size
             need(total<=MAX_TOTAL,'ZIP expansion limit')
+            need(not item.filename.lower().endswith(('.noref','.nrb','.wav','.aypreset')),
+                 'private recording, exported media or preset in archive')
             allowed=item.filename.startswith(package+'/') or item.filename.startswith('Source/') or item.filename in (package+'.sha256','BUILD.json','INSTALL.txt')
             need(allowed,'unexpected ZIP root')
             need(not item.filename.endswith('.blend') and Path(item.filename).name!='make_knob.py','unrelated modelling sources forbidden')
@@ -80,12 +90,24 @@ def validate_zip(path,repo,commit,tag,target):
         need(manifest.get('sha256')==digest and meta.get('module_sha256')==digest,'module digest mismatch')
         need(read(package+'.sha256').decode().strip()==digest,'native trust pin mismatch')
         if abi==2: need(manifest.get('version')==version,'native manifest semantic version mismatch')
-        if target.startswith('windows'):
-            need(binary[:2]==b'MZ' and len(binary)>=64,'not a PE module')
-            offset=struct.unpack_from('<I',binary,0x3c)[0]
-            need(offset+6<=len(binary) and binary[offset:offset+4]==b'PE\x00\x00' and struct.unpack_from('<H',binary,offset+4)[0]==0x8664,'not an x86-64 PE module')
-        else:
-            need(binary[:6]==b'\x7fELF\x02\x01' and len(binary)>=64 and struct.unpack_from('<H',binary,18)[0]==62,'not an x86-64 ELF module')
+        verify_module(binary,target)
+        if name=='NoRef' and version!='1.0.0':
+            editor='NoRefWindow'+('.dll' if target.startswith('windows') else '.so')
+            required={package+'/'+n for n in ('manifest.json','editor.json',module,editor)}
+            need({n for n in z.namelist() if n.startswith(package+'/')}==required,
+                 'expected exactly the NoRef processor and its editor')
+            editor_binary=read(package+'/'+editor)
+            verify_module(editor_binary,target)
+            pin=sha(editor_binary)
+            companion=json.loads(read(package+'/editor.json'),object_pairs_hook=pairs)
+            need(type(companion.get('abi')) is int and companion=={
+                'format':'ayeditor','abi':1,'backend':'qt6-widgets','id':manifest['id'],
+                'module':editor,'processorSha256':digest,'sha256':pin},
+                'wrong NoRef editor binding')
+            need(pin!=digest and meta.get('editor_sha256')==pin,'editor digest mismatch')
+            for leaf in ('ay_editor_bank_v1.h','aycheck_editor_bank_v1.h','aypreset.hpp','ay_editor_export.h'):
+                read('Source/ayaori-plugin-sdk/include/ayaori/'+leaf)
+            read('Source/'+repo+'/plugin/editor.cpp')
         source='Source/'+repo+'/'
         cmake=read(source+'CMakeLists.txt').decode()
         need(re.search(r'project\('+name+r' VERSION '+re.escape(version)+r' LANGUAGES',cmake),'source project version mismatch')
@@ -212,6 +234,11 @@ def release_notes(repo,commit):
       'NoRef assets contain the native bank player, not a prebuilt recording editor.\n\n'
       'Source commit: '+commit+'\n')
     if repo!='Nyan33/ayaori-noref':notes=notes.replace('NoRef assets contain the native bank player, not a prebuilt recording editor.\n\n','')
+    elif commit!=RECOVERY[repo][0]:
+        notes=notes.replace('NoRef assets contain the native bank player, not a prebuilt recording editor.',
+            'NoRef includes the bank player and a separate, in-process Qt editor. '
+            'Use Studio with SDK 2.2 bank support and approve both modules. '
+            'Save .noref separately to keep your original takes.')
     return notes
 
 def api_write(path,method,payload):

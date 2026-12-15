@@ -4,13 +4,39 @@ These checks use reproducible data. The example projects, note banks and
 distributed audio are synthetic; their vowel and syllable labels identify
 workflow slots, not a human performance.
 
+## Embedded editor (1.1 development)
+
+- Linux x86-64, Qt 6.8.2 offscreen, SDK 2.2 candidate: all **14** Release
+  tests pass. `packaged_window` opens the actual separately hashed module
+  twice and checks window ownership, stale snapshots, parameter gestures,
+  instance isolation, relink, delayed close and unload. `bank_transfer`
+  checks defensive decoding and byte-exact NRB1 round trips.
+- `embedded_capture` injects only synthetic input into the same window and
+  stream reader, outside the shipped module. It checks five five-second
+  takes, centering, note generation, audition, manual slices, short and
+  long atonals, draft persistence and each deck's explicit **Apply**.
+- A separate SDK 2.2 Studio development build exercised the real
+  `--smoke-bank` entry point for both decks: choose, edit, change Output,
+  remove a marker, apply, undo/redo, guard changes, close/reopen, then
+  project save and audio recall. A separate pass exercised the Studio
+  preset dialog with and without a portable copy of the bank. The
+  SDK CLI also recalled two presets sharing one media file after removing
+  access to the project and loose bank. All 204,000 stereo frames matched;
+  corrupt and missing media were rejected. The screenshot in the README is from
+  this run, not the isolated test host. The extra Studio check is not
+  automatically run by the NoRef workflow.
+- Windows x86-64: MinGW and Qt 6.8.2 cross-built the player and editor.
+  This does not verify MSVC, Wine, a real Windows host, the physical
+  microphone, speakers or subjective audio quality. The 1.0.0 download
+  is still a separate, player-only release.
+
 ## Editor and audio engine
 
 Linux x86-64, GCC 14, Qt 6.8.2, offscreen:
 
-- With the player enabled, the 11 CTest targets pass in Release and under
+- In the earlier standalone build with player, 11 CTest targets passed in Release and under
   AddressSanitizer + UndefinedBehaviorSanitizer (leak detection disabled).
-  Without an SDK the 10 editor/core targets pass. Distributable builds do not
+  Without an SDK the 10 editor/core targets passed. Distributable builds do not
   contain Qt Test, fixture capture or the test command line.
 - The UI test clicks the actual controls, types values and reopens a project.
   It exercises 870×580 through 1440×900, 5×240,000 input frames, silence
@@ -55,9 +81,8 @@ Linux x86-64, GCC 14, Qt 6.8.2, offscreen:
   corrupt state and failed binds. A test-time C++ allocation counter observes
   process/reset. It is not a hardware performance or hard real-time guarantee.
 - The Windows x86-64 player was cross-compiled. Its PE format, binary digest,
-  entry point and imports were checked, **not** Windows execution. There is
-  no Windows editor executable in this kit. Studio integration and an actual
-  FL Studio import remain untested.
+  entry point and imports were checked, **not** Windows execution.
+  Actual FL Studio import remains untested.
 
 ## Run the extra audits
 
@@ -71,7 +96,7 @@ python3 tests/wavecheck.py full/proof
 python3 tests/reference.py full/proof
 
 # Optional package-to-editor contract test (Linux, trusted local builds).
-g++ -std=c++20 -O2 -I"$AY/native/sdk" -I"$AY/native/include" \
+g++ -std=c++20 -O2 -I"$AY" -I"$AY/include/ayaori" \
   tests/contract.cpp "$HOST/libayaori_host.a" "$HOST/libayaori_catalog.a" \
   -ldl -pthread -o full/check
 ./full/check "$NR" "$NRPIN" "$(mktemp -d)" \

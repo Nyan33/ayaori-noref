@@ -3,12 +3,42 @@
 Record a voice, build a playable FNF-style chromatic scale, and keep extra
 syllables in a second, untuned bank.
 
-**NoRef Editor** records, analyzes, edits and exports in a separate Qt
-application. **NoRef.ayplug** is an Ayaori ABI 2 **player** for one exported
-bank. It does not record, open the editor inside Studio, or read a project
-directly. The editor's optional Keys view uses the same player source,
-linked into the application rather than discovering plug-ins on your machine.
-This is not a VST.
+**NoRef 1.1 (development)** opens the recording and slice editor directly
+from the instrument in a compatible Ayaori Studio. You can also build the
+same editor as a standalone application. The original **1.0.0 download is
+player-only**. This is a native Ayaori instrument, not a VST.
+
+![NoRef in Ayaori Studio after removing one Deck A cue](docs/images/noref-studio.png)
+
+*The development plug-in opened by Studio on Linux x86-64, Qt 6.8.2
+offscreen. This is an actual editor capture using a synthetic test bank.*
+
+## Inside Studio
+
+1. Use a Studio build with **SDK 2.2 bank support**. Keep the four files
+   inside `NoRef.ayplug` together. After verifying the source, approve the
+   player and its editor separately. Add NoRef as an instrument.
+2. **Create new** starts a private recording project. **Open project**
+   loads an editable `.noref`. Neither starts the microphone. Only **Record**
+   does. To play an existing `.nrb` instead, click **Load .nrb**.
+3. **Edit bank** copies the track's slices into a draft. Original takes,
+   names and tuning choices cannot be recovered from a playback bank.
+   Right-click to listen, double-click to split, drag a flag to move it.
+4. **Apply A** or **Apply B** replaces the bank on this track as a single
+   Studio undo step. Use two instances if both decks must play together.
+   **Playback** controls the track; **Monitor** affects local audition only.
+5. **Save a .noref separately** before removing the instrument or closing
+   Studio to keep the draft, takes and both decks. Saving the Studio project
+   stores the applied sound, not the editing session. Closing the editor
+   window hides it and cancels an unfinished recording.
+
+After Studio Undo or another edit, refresh the track using the circular
+arrow before applying again. This keeps your draft; **Edit bank** explicitly
+loads a new copy. **Relink .nrb** requires the original bank content when
+a saved track is missing its media.
+
+<details>
+<summary>Standalone editor, vowel tuning and Deck B</summary>
 
 ![NoRef Editor with Deck A chromatic regions and instrument keyboard](docs/images/noref-deck-a.png)
 
@@ -16,9 +46,6 @@ This is not a VST.
 Deck A shows eight generated regions with the optional ABI 2 player keyboard.
 Audio shown in these screenshots is a deterministic synthetic test fixture,
 not a recorded singer.*
-
-<details>
-<summary>Vowel tuning and Deck B screenshots</summary>
 
 ![Five vowel takes and the centered Uuu preview](docs/images/noref-vowels.png)
 
@@ -45,16 +72,11 @@ This is **not VST2/VST3**. No new double-click installer or in-app import is
 claimed. Linux builds target Ubuntu 24.04 or compatible newer x86-64 systems.
 Checksums detect corruption; they are not independent signatures.
 
-[Build plug-in packages](https://github.com/Nyan33/ayaori-noref/actions/workflows/build.yml)
-builds/tests both platforms on main and PRs. A version-tag push publishes
-a Release only after both jobs pass: assets are validated, uploaded to a
-draft and downloaded again to verify their hashes before publication.
-Old version tags are never moved. Ordinary CI artifacts expire after 30 days;
-Release assets are the intended downloads.
-
-The download contains the native **player**, not a prebuilt recording editor.
-The Linux job also builds and exercises the editor. Build it below to record
-and generate banks.
+The [distribution workflow](.github/workflows/build.yml) is gated on an
+audited, immutable public SDK 2.2 commit. It must build and test both native
+targets before a version tag can publish the matching ZIPs and checksums.
+Existing tags and the original 1.0.0 packages are unchanged. See
+[building and loading NoRef](docs/SDK.md) for the development version.
 
 ## Make your first bank
 
@@ -92,7 +114,8 @@ and generate banks.
    starts at the first marker. The monitor dial affects listening, not files.
    Drag a dial up or to the right, hold Shift for fine adjustment, or
    double-click to reset. You can also type values into number displays.
-8. Save the editable **.noref** project. On the desired deck choose **Export**
+8. Save the editable **.noref** project. In Studio, apply the chosen deck.
+   To make a separate file, choose **Export**
    and select **Ayaori voice bank (.nrb)** for the player, or a WAV for a
    sample slicer. [Load a bank in the SDK host](docs/SDK.md).
 
@@ -101,6 +124,7 @@ and generate banks.
 | File | Purpose |
 | --- | --- |
 | .noref | Self-contained project: five raw and centered takes when available, pitch data, settings, both decks, names, edits and a SHA-256 integrity check. Not encrypted. |
+| .aypreset | Studio playback controls and the required bank fingerprint. No audio, source takes or file paths. |
 | .nrb | Immutable playback bank: one deck, 48 kHz mono float32 samples, cut positions and key map. No raw-take project history. |
 | .wav | 48 kHz mono, PCM24 or IEEE float32, one RIFF cue per current flag with region labels and lengths. |
 | .json | Companion map with frame positions, exclusive ends, labels, and Deck A notes and vowel choices. Export separately after the last edit. |

@@ -8,7 +8,9 @@
 #include <QElapsedTimer>
 #include <functional>
 namespace nr {
+namespace ui {struct FixturePort;}
 class Port final {
+    friend struct ui::FixturePort;
     bool simulated;
     float volume=.65f;
     QTimer tick;QElapsedTimer activity;
@@ -33,9 +35,5 @@ public:
     void play(std::span<const float> mono);
     bool playing()const{return output||preview.isOpen();}
     bool busy()const{return capture.active()||playing();}
-#ifdef NOREF_TEST
-    void feedFixture(QByteArray data);
-    QByteArray monitor()const{return preview.data();}
-#endif
 };
 }
