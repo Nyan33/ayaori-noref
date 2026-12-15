@@ -70,6 +70,14 @@ def package_release(output,package,entries,sdk,metadata):
             +instruction+'\n')
     output.with_name(output.name+'.sha256').write_text(hashlib.sha256(output.read_bytes()).hexdigest()+'  '+output.name+'\n')
 
+def probe_packaged(output,build,executable,digest):
+    # Reuse the canonical build drive. Windows runners can expose the system
+    # temp directory through an 8.3 alias which the SDK correctly rejects.
+    with tempfile.TemporaryDirectory(prefix='noref-probe-',dir=build.resolve(strict=True)) as work:
+        with zipfile.ZipFile(output) as z:
+            z.extractall(work)
+        run(executable,'probe',Path(work)/(NAME+'.ayplug'),digest)
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--target',choices=['linux-x86_64','windows-x86_64'])
@@ -145,9 +153,6 @@ def main():
               'sdk_commit':revision,'target':a.target,'module_sha256':actual,
               'editor_sha256':editor_pin,'abi':manifest['abi'],'tests':'passed'}
     package_release(output,package,entries,sdk,metadata)
-    with tempfile.TemporaryDirectory() as work:
-        with zipfile.ZipFile(output) as z:
-            z.extractall(work)
-        run(install/'bin'/('ayplug.exe' if windows else 'ayplug'),'probe',Path(work)/package.name,actual)
+    probe_packaged(output,build,install/'bin'/('ayplug.exe' if windows else 'ayplug'),actual)
     print(json.dumps(metadata,indent=2))
 if __name__=='__main__':main()

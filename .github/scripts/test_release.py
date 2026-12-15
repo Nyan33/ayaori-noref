@@ -47,6 +47,25 @@ def pin(path):path.with_name(path.name+'.sha256').write_text(r.sha(path.read_byt
 class Distribution(unittest.TestCase):
     def setUp(self):self.tmp=tempfile.TemporaryDirectory();self.root=Path(self.tmp.name)
     def tearDown(self):self.tmp.cleanup()
+    def test_extracted_probe_ignores_system_temp_alias(self):
+        import build
+        workspace=self.root/'build';workspace.mkdir()
+        bad_temp=self.root/'RUNNER~1';bad_temp.mkdir()
+        archive=self.root/'test.zip'
+        with zipfile.ZipFile(archive,'x') as z:
+            z.writestr('NoRef.ayplug/manifest.json',b'fixture manifest')
+        seen=[]
+        def check(executable,command,bundle,digest):
+            self.assertEqual((executable,command,bundle.name,digest),
+                             ('ayplug','probe','NoRef.ayplug',COMMIT))
+            self.assertEqual(bundle.parent.parent,workspace.resolve(strict=True))
+            self.assertNotIn('RUNNER~1',bundle.parts)
+            self.assertEqual((bundle/'manifest.json').read_bytes(),b'fixture manifest')
+            seen.append(bundle.parent)
+        with patch.object(tempfile,'tempdir',str(bad_temp)), patch.object(build,'run',side_effect=check):
+            build.probe_packaged(archive,workspace,'ayplug',COMMIT)
+        self.assertEqual(len(seen),1)
+        self.assertFalse(seen[0].exists())
     def package(self,name='Nessie',target='linux-x86_64'):
         p=self.root/f'{name}-1.0.0-{target}.ayplug.zip';return p,fixture(p,name,target)
     def check(self,p,name='Nessie',target='linux-x86_64'):
