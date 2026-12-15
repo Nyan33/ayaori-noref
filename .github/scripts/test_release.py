@@ -263,6 +263,30 @@ class Distribution(unittest.TestCase):
         with self.assertRaises(ValueError):self.recovery_fixture(lambda m,t,o,j:j['jobs'][0].update(conclusion='failure'))
     def test_recovery_rejects_other_repo(self):
         with self.assertRaises(ValueError):r.check_recovery('Nyan33/other')
+    def test_dispatch_requires_exact_main_and_requested_sha(self):
+        sha='a'*40
+        env={'GITHUB_ACTIONS':'true','GITHUB_EVENT_NAME':'workflow_dispatch',
+             'GITHUB_REF':'refs/heads/main','GITHUB_SHA':sha}
+        with patch.dict(r.os.environ,env),patch.object(r,'api',return_value={'object':{'type':'commit','sha':sha}}) as api,patch.object(r.subprocess,'check_output',return_value=sha.encode()):
+            r.check_dispatch('Nyan33/ayaori-noref','v1.1.0',sha,sha,self.root)
+            for repo,tag,requested in (('Nyan33/ayaori-ginny','v1.1.0',sha),
+                                       ('Nyan33/ayaori-noref','v1.0.0',sha),
+                                       ('Nyan33/ayaori-noref','v1.1.0','b'*40)):
+                with self.assertRaises(ValueError):r.check_dispatch(repo,tag,sha,requested,self.root)
+            api.return_value['object']['sha']='c'*40
+            with self.assertRaises(ValueError):r.check_dispatch('Nyan33/ayaori-noref','v1.1.0',sha,sha,self.root)
+    def test_dispatch_only_creates_missing_tag_and_rejects_moved_tag(self):
+        repo='Nyan33/ayaori-noref';tag='v1.1.0';sha='a'*40;ref='refs/tags/'+tag
+        with patch.object(r,'api',return_value=[]) as api,patch.object(r,'resolve_tag',return_value=sha) as resolve,patch.object(r,'api_write',return_value={'ref':ref}) as write:
+            r.ensure_dispatch_tag(repo,tag,sha)
+            write.assert_called_once_with('repos/'+repo+'/git/refs','POST',{'ref':ref,'sha':sha})
+            api.return_value=[{'ref':ref}]
+            write.reset_mock()
+            r.ensure_dispatch_tag(repo,tag,sha)
+            write.assert_not_called()
+            resolve.return_value='b'*40
+            with self.assertRaises(ValueError):r.ensure_dispatch_tag(repo,tag,sha)
+            write.assert_not_called()
     def test_git_archive_encoding_preserves_binary_sources(self):
         import subprocess
         work=self.root/'git-fixture';work.mkdir()

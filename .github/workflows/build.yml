@@ -5,6 +5,15 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_v1_1_0:
+        description: 'Publish NoRef v1.1.0 after both native builds pass'
+        type: boolean
+        default: false
+      release_sha:
+        description: 'Exact 40-character main commit SHA for publication'
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -65,7 +74,10 @@ jobs:
 
   release:
     name: Publish verified tag assets
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_v1_1_0)
+    concurrency:
+      group: noref-release-${{ github.event_name == 'workflow_dispatch' && 'v1.1.0' || github.ref_name }}
+      cancel-in-progress: false
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -93,6 +105,13 @@ jobs:
         with:
           path: release-artifacts
       - name: Validate, upload, download-check and publish
-        run: python .github/scripts/release.py
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            python .github/scripts/release.py --dispatch-sha "$RELEASE_SHA" --tag v1.1.0
+          else
+            python .github/scripts/release.py
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ inputs.release_sha }}

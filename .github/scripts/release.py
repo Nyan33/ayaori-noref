@@ -244,6 +244,26 @@ def release_notes(repo,commit):
 def api_write(path,method,payload):
     return json.loads(gh('api','--method',method,path,'--input','-',input_data=json.dumps(payload).encode()).stdout)
 
+def check_dispatch(repo,tag,commit,requested,checkout):
+    need(repo=='Nyan33/ayaori-noref' and tag=='v1.1.0','dispatch is restricted to NoRef v1.1.0')
+    need(os.getenv('GITHUB_ACTIONS')=='true' and os.getenv('GITHUB_EVENT_NAME')=='workflow_dispatch' and
+         os.getenv('GITHUB_REF')=='refs/heads/main','dispatch must run on main in GitHub Actions')
+    need(re.fullmatch(r'[0-9a-f]{40}',requested) and requested==commit==os.getenv('GITHUB_SHA'),
+         'dispatch requires the full SHA of this workflow run')
+    need(subprocess.check_output(['git','rev-parse','HEAD'],cwd=checkout).decode().strip()==commit,
+         'dispatch code checkout mismatch')
+    main=api('repos/'+repo+'/git/ref/heads/main')['object']
+    need(main['type']=='commit' and main['sha']==commit,'main moved since the dispatch')
+
+def ensure_dispatch_tag(repo,tag,commit):
+    endpoint='repos/'+repo+'/git/'
+    ref='refs/tags/'+tag
+    refs=api(endpoint+'matching-refs/tags/'+tag)
+    if not any(item['ref']==ref for item in refs):
+        created=api_write(endpoint+'refs','POST',{'ref':ref,'sha':commit})
+        need(created['ref']==ref,'unexpected created tag')
+    need(resolve_tag(repo,tag)==commit,'tag points at a different commit')
+
 def publish(repo_full,tag,commit,assets,guard=None,require_existing=False):
     def check_remote_tag():
         need(resolve_tag(repo_full,tag)==commit,'remote tag changed or targets another commit')
@@ -313,8 +333,12 @@ def main():
     p.add_argument('--tag',default=os.getenv('GITHUB_REF_NAME',''))
     p.add_argument('--recover',action='store_true')
     p.add_argument('--check-recovery-only',action='store_true')
+    p.add_argument('--dispatch-sha')
     p.add_argument('--source-checkout',type=Path,default=Path(__file__).resolve().parents[2])
     a=p.parse_args();need(a.repository.startswith('Nyan33/'),'unexpected owner')
+    if a.dispatch_sha is not None:
+        need(not (a.recover or a.check_recovery_only),'dispatch and recovery are distinct')
+        check_dispatch(a.repository,a.tag,a.commit,a.dispatch_sha,a.source_checkout)
     if a.recover or a.check_recovery_only:
         a.commit,_=check_recovery(a.repository);a.tag='v1.0.0'
         if a.check_recovery_only:
@@ -322,6 +346,12 @@ def main():
     assets=validate_assets(a.artifacts,a.repository.split('/')[1],a.commit,a.tag)
     verify_sources(assets,a.repository.split('/')[1],a.commit,a.source_checkout)
     if a.verify_only: print(json.dumps(assets,indent=2));return
+    if a.dispatch_sha is not None:
+        guard=lambda:check_dispatch(a.repository,a.tag,a.commit,a.dispatch_sha,a.source_checkout)
+        guard()
+        ensure_dispatch_tag(a.repository,a.tag,a.commit)
+        publish(a.repository,a.tag,a.commit,assets,guard)
+        return
     need(a.recover or (os.getenv('GITHUB_EVENT_NAME')=='push' and os.getenv('GITHUB_REF')=='refs/tags/'+a.tag),'tag push or approved recovery only')
     need(os.getenv('GITHUB_ACTIONS')=='true','publication only in the bounded GitHub Actions job')
     publish(a.repository,a.tag,a.commit,assets,(lambda:check_recovery(a.repository)) if a.recover else None,require_existing=a.recover)
