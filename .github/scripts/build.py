@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Build a native NoRef player and in-process editor. Never publish from here."""
 from pathlib import Path
-import argparse, hashlib, io, json, os, platform, re, subprocess, tarfile, zipfile
+import argparse, hashlib, io, json, os, platform, re, subprocess, tarfile, tempfile, zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 NAME = 'NoRef'
@@ -10,6 +10,11 @@ SDK_REPO = 'Nyan33/ayaori-plugin-sdk'
 # Replace only after SDK 2.2 has an immutable publicly fetchable commit.
 # This is deliberately separate from v1.0.0 recovery's original SDK pin.
 SDK_REV = '12a94ca7a45fdad83fcd5638ef783a53709d3899'
+
+def source_notice(commit,sdk):
+    return (f'NoRef: AGPL-3.0-only; see LICENSE.\n'
+            f'Corresponding source: https://github.com/Nyan33/ayaori-noref/archive/{commit}.zip\n'
+            f'Unmodified SDK source: https://github.com/Nyan33/ayaori-plugin-sdk/archive/{sdk}.zip\n').encode()
 
 def exact(revision):
     if not revision or not re.fullmatch('[a-f0-9]{40}',revision):
@@ -40,6 +45,30 @@ def descriptor(path):
         raise SystemExit('Noncanonical package descriptor: '+path.name)
     if raw!=canonical:path.write_bytes(canonical)
     return obj
+
+def package_release(output,package,entries,sdk,metadata):
+    version,head,revision=(metadata[k] for k in ('plugin_version','commit','sdk_commit'))
+    with zipfile.ZipFile(output,'x',zipfile.ZIP_DEFLATED,allowZip64=False) as z:
+        for path in sorted(entries):z.write(path,path.relative_to(package.parent))
+        z.write(package.with_suffix('.ayplug.sha256'),NAME+'.ayplug.sha256')
+        z.writestr('BUILD.json',json.dumps(metadata,indent=2)+'\n')
+        if version in ('1.0.0','1.1.0'):
+            archive_tree(z,ROOT,'Source/'+REPO)
+            archive_tree(z,sdk,'Source/ayaori-plugin-sdk')
+            instruction='Corresponding source and license notices are in Source/.'
+        else:
+            z.writestr(NAME+'.ayplug/LICENSE',(ROOT/'LICENSE').read_bytes())
+            z.writestr(NAME+'.ayplug/LICENSES/GPL-3.0-only.txt',(sdk/'LICENSE').read_bytes())
+            z.writestr(NAME+'.ayplug/NOTICE',source_notice(head,revision))
+            instruction='See NoRef.ayplug/NOTICE for exact corresponding source downloads.'
+        z.writestr('INSTALL.txt',
+            'Extract the ZIP. Keep NoRef.ayplug intact.\n'
+            'Use Ayaori Studio with bank support (SDK 2.2) and compatible Qt 6.8.\n'
+            'Approve the processor and editor separately, after verifying their source.\n'
+            'This is not VST. Record only your own or authorized takes.\n'
+            'Apply A or Apply B updates playback. Save .noref separately for editing.\n'
+            +instruction+'\n')
+    output.with_name(output.name+'.sha256').write_text(hashlib.sha256(output.read_bytes()).hexdigest()+'  '+output.name+'\n')
 
 def main():
     parser=argparse.ArgumentParser()
@@ -115,19 +144,10 @@ def main():
     metadata={'plugin':NAME,'plugin_version':version,'commit':head,'sdk_repository':SDK_REPO,
               'sdk_commit':revision,'target':a.target,'module_sha256':actual,
               'editor_sha256':editor_pin,'abi':manifest['abi'],'tests':'passed'}
-    with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as z:
-        for path in sorted(entries):z.write(path,path.relative_to(package.parent))
-        z.write(package.with_suffix('.ayplug.sha256'),NAME+'.ayplug.sha256')
-        z.writestr('BUILD.json',json.dumps(metadata,indent=2)+'\n')
-        archive_tree(z,ROOT,'Source/'+REPO)
-        archive_tree(z,sdk,'Source/ayaori-plugin-sdk')
-        z.writestr('INSTALL.txt',
-            'Extract the ZIP. Keep the four files in NoRef.ayplug together.\n'
-            'Use Ayaori Studio with bank support (SDK 2.2) and compatible Qt 6.8.\n'
-            'Approve the processor and editor separately, after verifying their source.\n'
-            'This is not VST. Record only your own or authorized takes.\n'
-            'Apply A or Apply B updates playback. Save .noref separately for editing.\n'
-            'Corresponding source and license notices are in Source/.\n')
-    output.with_name(output.name+'.sha256').write_text(hashlib.sha256(output.read_bytes()).hexdigest()+'  '+output.name+'\n')
+    package_release(output,package,entries,sdk,metadata)
+    with tempfile.TemporaryDirectory() as work:
+        with zipfile.ZipFile(output) as z:
+            z.extractall(work)
+        run(install/'bin'/('ayplug.exe' if windows else 'ayplug'),'probe',Path(work)/package.name,actual)
     print(json.dumps(metadata,indent=2))
 if __name__=='__main__':main()

@@ -18,8 +18,8 @@ synthesized oscillators and noise; no voice recordings are distributed.
   provides the C ABI, validation helpers and CMake bundle rules. The
   optional keyboard and plug-in use these headers. Studio integration
   requires SDK 2.2. The SDK headers remain GPL-3.0-only
-  with their original notices; see the SDK's LICENSE. In CI artifacts, `Source/ayaori-plugin-sdk/` contains the exact
-  corresponding SDK source, build rules and that license. The combination
+  with their original notices; see the SDK's LICENSE. Older CI artifacts include `Source/ayaori-plugin-sdk/`. Future binary-only
+  packages keep the license and link the exact SDK source in the installed NOTICE. The combination
   uses the permission in section 13 of GPLv3/AGPLv3; NoRef code remains
   AGPL-3.0-only. The SDK host and example modules are separate programs,
   not part of this source distribution.

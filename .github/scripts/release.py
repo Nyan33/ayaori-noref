@@ -50,6 +50,7 @@ def validate_zip(path,repo,commit,tag,target):
     name=repo.removeprefix('ayaori-').title() if repo!='ayaori-noref' else 'NoRef'
     need(path.name==f'{name}-{version}-{target}.ayplug.zip','wrong archive name')
     package=name+'.ayplug'
+    separated=name=='NoRef' and version not in ('1.0.0','1.1.0')
     with zipfile.ZipFile(path) as z:
         need(not z.comment,'ZIP comments are not allowed')
         entries=z.infolist();need(1<=len(entries)<=512,'ZIP entry limit')
@@ -66,7 +67,7 @@ def validate_zip(path,repo,commit,tag,target):
             need(total<=MAX_TOTAL,'ZIP expansion limit')
             need(not item.filename.lower().endswith(('.noref','.nrb','.wav','.aypreset')),
                  'private recording, exported media or preset in archive')
-            allowed=item.filename.startswith(package+'/') or item.filename.startswith('Source/') or item.filename in (package+'.sha256','BUILD.json','INSTALL.txt')
+            allowed=item.filename.startswith(package+'/') or (not separated and item.filename.startswith('Source/')) or item.filename in (package+'.sha256','BUILD.json','INSTALL.txt')
             need(allowed,'unexpected ZIP root')
             need(not item.filename.endswith('.blend') and Path(item.filename).name!='make_knob.py','unrelated modelling sources forbidden')
         def read(name):
@@ -94,6 +95,7 @@ def validate_zip(path,repo,commit,tag,target):
         if name=='NoRef' and version!='1.0.0':
             editor='NoRefWindow'+('.dll' if target.startswith('windows') else '.so')
             required={package+'/'+n for n in ('manifest.json','editor.json',module,editor)}
+            if separated: required.update(package+'/'+n for n in ('LICENSE','NOTICE','LICENSES/GPL-3.0-only.txt'))
             need({n for n in z.namelist() if n.startswith(package+'/')}==required,
                  'expected exactly the NoRef processor and its editor')
             editor_binary=read(package+'/'+editor)
@@ -105,27 +107,33 @@ def validate_zip(path,repo,commit,tag,target):
                 'module':editor,'processorSha256':digest,'sha256':pin},
                 'wrong NoRef editor binding')
             need(pin!=digest and meta.get('editor_sha256')==pin,'editor digest mismatch')
-            for leaf in ('ay_editor_bank_v1.h','aycheck_editor_bank_v1.h','aypreset.hpp','ay_editor_export.h'):
-                read('Source/ayaori-plugin-sdk/include/ayaori/'+leaf)
-            read('Source/'+repo+'/plugin/editor.cpp')
-        source='Source/'+repo+'/'
-        cmake=read(source+'CMakeLists.txt').decode()
-        need(re.search(r'project\('+name+r' VERSION '+re.escape(version)+r' LANGUAGES',cmake),'source project version mismatch')
-        read(source+'LICENSE');read(source+'.github/scripts/build.py');read(source+'.github/scripts/release.py')
-        if abi==1:
-            read('Source/ayaori-native-sdk/LICENSE')
-            read('Source/ayaori-native-sdk/native/Package.cmake')
-            read('Source/ayaori-native-sdk/native/include/ayplug.h')
-            read(source+'LICENSES/AGPL-3.0-only.txt')
-            read(source+'Resources/chassis.jpg')
+        if separated:
+            need(meta.get('sdk_repository')=='Nyan33/ayaori-plugin-sdk','unexpected SDK repository')
+            need(read(package+'/NOTICE')==source_notice(commit,meta['sdk_commit']),'wrong source notice')
+            need(all(read(package+'/'+n).strip() for n in ('LICENSE','LICENSES/GPL-3.0-only.txt')),'missing license text')
         else:
-            read('Source/ayaori-plugin-sdk/LICENSE')
-            read('Source/ayaori-plugin-sdk/include/ayaori/ayplug_v2.h')
-            need(b'NOREF_VERSION' in read(source+'plugin/player.cpp'),'API must share project version')
-        if name=='Ginny':
-            read(source+'NOTICE');read(source+'RELINK.md')
-            read(source+'third_party/nuked-opn2/ym3438.c')
-            read(source+'LICENSES/LGPL-3.0-only.txt')
+            if name=='NoRef' and version!='1.0.0':
+                for leaf in ('ay_editor_bank_v1.h','aycheck_editor_bank_v1.h','aypreset.hpp','ay_editor_export.h'):
+                    read('Source/ayaori-plugin-sdk/include/ayaori/'+leaf)
+                read('Source/'+repo+'/plugin/editor.cpp')
+            source='Source/'+repo+'/'
+            cmake=read(source+'CMakeLists.txt').decode()
+            need(re.search(r'project\('+name+r' VERSION '+re.escape(version)+r' LANGUAGES',cmake),'source project version mismatch')
+            read(source+'LICENSE');read(source+'.github/scripts/build.py');read(source+'.github/scripts/release.py')
+            if abi==1:
+                read('Source/ayaori-native-sdk/LICENSE')
+                read('Source/ayaori-native-sdk/native/Package.cmake')
+                read('Source/ayaori-native-sdk/native/include/ayplug.h')
+                read(source+'LICENSES/AGPL-3.0-only.txt')
+                read(source+'Resources/chassis.jpg')
+            else:
+                read('Source/ayaori-plugin-sdk/LICENSE')
+                read('Source/ayaori-plugin-sdk/include/ayaori/ayplug_v2.h')
+                need(b'NOREF_VERSION' in read(source+'plugin/player.cpp'),'API must share project version')
+            if name=='Ginny':
+                read(source+'NOTICE');read(source+'RELINK.md')
+                read(source+'third_party/nuked-opn2/ym3438.c')
+                read(source+'LICENSES/LGPL-3.0-only.txt')
     return {'path':str(path),'name':path.name,'size':len(data),'sha256':sha(data),'target':target,'abi':abi}
 
 def validate_assets(directory,repo,commit,tag):
@@ -144,6 +152,11 @@ def validate_assets(directory,repo,commit,tag):
     need({p.name for p in files}==expected,'unexpected artifact file')
     return out
 
+def source_notice(commit,sdk):
+    return (f'NoRef: AGPL-3.0-only; see LICENSE.\n'
+            f'Corresponding source: https://github.com/Nyan33/ayaori-noref/archive/{commit}.zip\n'
+            f'Unmodified SDK source: https://github.com/Nyan33/ayaori-plugin-sdk/archive/{sdk}.zip\n').encode()
+
 def tracked_source(checkout,paths=(),windows=False):
     # Match the exact, known Git archive encoding used by the build platform.
     raw=subprocess.check_output(['git','-c','core.autocrlf='+str(windows).lower(),'archive','HEAD',*paths],cwd=checkout)
@@ -156,6 +169,22 @@ def verify_sources(assets,repo,commit,checkout):
     legacy=repo in ('ayaori-nessie','ayaori-ginny')
     sdk=checkout/'.dependencies/sdk'
     sdk_head=subprocess.check_output(['git','rev-parse','HEAD'],cwd=sdk).decode().strip()
+    if not legacy and all(not re.match(r'NoRef-1\.[01]\.0-',a['name']) for a in assets):
+        tracked=tracked_source(checkout)
+        sdk_files=tracked_source(sdk)
+        for name in ('LICENSE','CMakeLists.txt','plugin/editor.cpp','plugin/player.cpp'):
+            need(name in tracked,'source missing from exact plug-in checkout: '+name)
+        for name in ('LICENSE','include/ayaori/ayplug_v2.h','include/ayaori/aypreset.hpp'):
+            need(name in sdk_files,'source missing from exact SDK checkout: '+name)
+        for asset in assets:
+            with zipfile.ZipFile(asset['path']) as z:
+                meta=json.loads(z.read('BUILD.json'),object_pairs_hook=pairs)
+                need(meta['sdk_commit']==sdk_head and meta['sdk_repository']=='Nyan33/ayaori-plugin-sdk','SDK source commit mismatch')
+                need(z.read('NoRef.ayplug/LICENSE').replace(b'\r\n',b'\n')==tracked['LICENSE'].replace(b'\r\n',b'\n'),'license differs from exact checkout')
+                need(z.read('NoRef.ayplug/LICENSES/GPL-3.0-only.txt').replace(b'\r\n',b'\n')==sdk_files['LICENSE'].replace(b'\r\n',b'\n'),'SDK license differs from exact checkout')
+                need(b'NOREF_VERSION' in tracked['plugin/player.cpp'] and
+                     ('project(NoRef VERSION '+meta['plugin_version']+' LANGUAGES').encode() in tracked['CMakeLists.txt'],'source version mismatch')
+        return
     paths=('native','LICENSE','engine.cpp','engine.hpp','automation.cpp','automation.hpp','project.cpp','project.hpp') if legacy else ()
     prefix='Source/'+('ayaori-native-sdk/' if legacy else 'ayaori-plugin-sdk/')
     canonical={'Source/'+repo+'/'+n:v for n,v in tracked_source(checkout).items()}
@@ -229,12 +258,15 @@ def check_recovery(repo):
 def release_notes(repo,commit):
     notes=('Native .ayplug plug-in packages for Windows x86-64 and Linux x86-64.\n\n'
       'Extract the ZIP and keep the .ayplug folder intact. These are native Ayaori modules, not VST2/VST3. '
-      'Each platform ZIP includes its module, manifest, trust pin, matching sources and license notices. '
+      'Each platform ZIP includes its module, manifest, trust pin and license notices. Use GitHub Source code or the exact commit links below. '
       'A SHA-256 checksum detects corruption, not an independent signature.\n\n'
       'NoRef assets contain the native bank player, not a prebuilt recording editor.\n\n'
+      '[Exact corresponding source](https://github.com/'+repo+'/archive/'+commit+'.zip).\n'
       'Source commit: '+commit+'\n')
     if repo!='Nyan33/ayaori-noref':notes=notes.replace('NoRef assets contain the native bank player, not a prebuilt recording editor.\n\n','')
     elif commit!=RECOVERY[repo][0]:
+        sdk_pin=re.search(r"^SDK_REV = '([0-9a-f]{40})'",Path(__file__).with_name('build.py').read_text(),re.M).group(1)
+        notes+='[Exact SDK source](https://github.com/Nyan33/ayaori-plugin-sdk/archive/'+sdk_pin+'.zip).\n'
         notes=notes.replace('NoRef assets contain the native bank player, not a prebuilt recording editor.',
             'NoRef includes the bank player and a separate, in-process Qt editor. '
             'Use Studio with SDK 2.2 bank support and approve both modules. '

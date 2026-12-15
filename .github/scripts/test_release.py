@@ -80,6 +80,44 @@ class Distribution(unittest.TestCase):
         for target in r.TARGETS:
             p,_,_=self.companion(target)
             self.assertEqual(r.validate_zip(p,'ayaori-noref',COMMIT,'v1.1.0',target)['target'],target)
+    def test_future_source_free_package(self):
+        import build
+        for target in r.TARGETS:
+            _,old,_=self.companion(target)
+            with tempfile.TemporaryDirectory() as work:
+                root=Path(work)
+                package=root/'NoRef.ayplug'
+                package.mkdir()
+                meta=json.loads(old['BUILD.json'])
+                meta.update(plugin_version='1.1.1',sdk_repository=build.SDK_REPO)
+                for key,value in old.items():
+                    if key.startswith('NoRef.ayplug/'):
+                        if key.endswith('/manifest.json'):
+                            manifest=json.loads(value)
+                            manifest['version']='1.1.1'
+                            value=json.dumps(manifest).encode()
+                        (root/key).write_bytes(value)
+                (root/'NoRef.ayplug.sha256').write_bytes(old['NoRef.ayplug.sha256'])
+                output=root/f'NoRef-1.1.1-{target}.ayplug.zip'
+                sdk=root/'sdk';sdk.mkdir();(sdk/'LICENSE').write_text('SDK license fixture')
+                build.package_release(output,package,list(package.iterdir()),sdk,meta)
+                r.validate_zip(output,'ayaori-noref',COMMIT,'v1.1.1',target)
+                with zipfile.ZipFile(output) as z:
+                    data={n:z.read(n) for n in z.namelist()}
+                    installed=root/'installed'
+                    z.extractall(installed)
+                self.assertEqual((installed/'NoRef.ayplug/NOTICE').read_bytes(),
+                                 r.source_notice(COMMIT,meta['sdk_commit']))
+                self.assertEqual((installed/'NoRef.ayplug/LICENSE').read_bytes(),(build.ROOT/'LICENSE').read_bytes())
+                for leaf in package.iterdir():
+                    self.assertEqual(leaf.read_bytes(),(installed/package.name/leaf.name).read_bytes())
+                for key in ('Source/hidden.cpp','NoRef.ayplug/hidden-source.zip','NoRef.ayplug/NOTICE'):
+                    bad=dict(data)
+                    bad[key]=b'bad'
+                    write(output,bad)
+                    with self.assertRaises(ValueError):
+                        r.validate_zip(output,'ayaori-noref',COMMIT,'v1.1.1',target)
+
     def test_missing_extra_or_corrupt_companion(self):
         for target in r.TARGETS:
             p,original,editor=self.companion(target)

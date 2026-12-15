@@ -65,8 +65,13 @@ Choose `NoRef-1.0.0-windows-x86_64.ayplug.zip` or
 **NoRef.ayplug directory** is distributed inside a ZIP, not replaced by a
 new plug-in format. Unzip it and keep the whole directory intact.
 
-Each platform ZIP contains the module, manifest, SHA-256 trust pin,
-`BUILD.json`, matching plug-in and pinned SDK source, and license notices.
+Each platform ZIP contains the module, manifest, SHA-256 trust pin, and
+`BUILD.json`. Future binary-only packages keep license and source notices
+inside NoRef.ayplug. Use **Source code** on the matching
+[GitHub release](https://github.com/Nyan33/ayaori-noref/releases) for the plug-in;
+the notice links the exact plug-in commit and
+[the pinned unmodified SDK 2.2 source](https://github.com/Nyan33/ayaori-plugin-sdk/archive/12a94ca7a45fdad83fcd5638ef783a53709d3899.zip).
+Older releases still contain their original Source directory.
 Use an ABI 2 host; the native player needs an exported .nrb bank.
 This is **not VST2/VST3**. No new double-click installer or in-app import is
 claimed. Linux builds target Ubuntu 24.04 or compatible newer x86-64 systems.
